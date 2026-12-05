@@ -25,7 +25,7 @@ export class Zaposleni {
     @JoinColumn({ name: 'ID' }) // ID je i FK i PK
     Korisnik: Korisnik;
 
-    @ManyToOne('Lokal', 'Zaposleni', { nullable: true, onDelete: 'SET NULL' })
+    @ManyToOne('Lokal', 'Zaposleni', { nullable: true, onDelete: 'CASCADE' })
     @JoinColumn({ name: 'LokalID' })
     Lokal: Lokal;
 }

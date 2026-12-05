@@ -286,11 +286,23 @@ export class LokalService {
         });
     }
 
-    async hireWorker(lokalID: number, workerID: number, currentUserID: number, pozicija: string,): Promise<{ message: string }> {
+    async hireWorker(applicationID: number, currentUserID: number, pozicija: string): Promise<{ message: string }> {
         const cistaPozicija = pozicija?.trim();
         if (!cistaPozicija) {
             throw new BadRequestException('position is required');
         }
+
+        const prijava = await this.zahtevRepository.findOne({
+            where: { ID: applicationID },
+            relations: { Lokal: true, Korisnik: true },
+        });
+
+        if (!prijava) {
+            throw new NotFoundException('job application not found');
+        }
+
+        const lokalID = prijava.Lokal.ID;
+        const workerID = prijava.Korisnik.ID;
 
         // Provera da li lokal postoji
         const lokal = await this.checkVenue(lokalID);
@@ -311,7 +323,7 @@ export class LokalService {
         try {
             // Provera da li korisnik vec ima zapis u tabeli zaposleni
             let zaposleni = await queryRunner.manager.findOne(Zaposleni, {
-                where: { ID: worker.ID },
+                where: { ID: workerID },
                 relations: { Lokal: true, Korisnik: true },
             });
 
@@ -337,7 +349,7 @@ export class LokalService {
             }
 
             await queryRunner.manager.save(Zaposleni, zaposleni);
-
+            await queryRunner.manager.remove(ZahtevZaPosao, prijava);
             await queryRunner.commitTransaction();
 
             return {
@@ -349,5 +361,54 @@ export class LokalService {
         } finally {
             await queryRunner.release();
         }
+    }
+
+    async rejectApplication(applicationID: number, currentUserID: number): Promise<{ message: string }> {
+        const prijava = await this.zahtevRepository.findOne({
+            where: { ID: applicationID },
+            relations: { Lokal: true, Korisnik: true },
+        });
+
+        if (!prijava) {
+            throw new NotFoundException('job application not found');
+        }
+
+        const lokalID = prijava.Lokal.ID;
+        const workerID = prijava.Korisnik.ID;
+
+        const lokal = await this.checkVenue(lokalID);
+
+        // Provera da li kandidat postoji
+        const worker = await this.korisnikService.findByID(workerID);
+        if (!worker) {
+            throw new NotFoundException('there is no user with that applicants ID');
+        }
+
+        // Provera da li je trenutni korisnik vlasnik lokala
+        await this.checkOwnership(currentUserID, lokalID);
+
+        // Brisanje prijave iz baze
+        await this.zahtevRepository.remove(prijava);
+
+        return { message: `Worker ${worker.Username} for venue ${lokal.NazivLokala} has been declined.` };
+    }
+
+    async fireWorker(workerID: number, currentUserID: number): Promise<{ message: string }> {
+        const zaposleni = await this.zaposleniRepository.findOne({
+            where: { ID: workerID },
+            relations: {Lokal: true, Korisnik: true},
+        });
+        if (!zaposleni) 
+            throw new NotFoundException('Worker has not been found.');
+
+        const lokal = await this.checkVenue(zaposleni.Lokal.ID);
+        if(!lokal)
+            throw new NotFoundException('Workers venue hasnt been found.')
+
+        await this.checkOwnership(currentUserID, zaposleni.Lokal.ID);
+
+        await this.zaposleniRepository.remove(zaposleni);
+
+        return { message: `Employee: ${zaposleni.Korisnik.Username} has been fired.` };
     }
 }
