@@ -1,11 +1,9 @@
-import { Controller, Get, Param, Post, Body, Delete, ParseIntPipe, UseGuards, Request } from '@nestjs/common';
+import { Controller, Get, Param, Post, Body, Delete, UseGuards, Request } from '@nestjs/common';
 import { LokalService } from './lokal.service.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { Lokal } from './entities/lokal.entity.js';
 import { CreateLokalDTO } from './dtos/CreateLokalDTO.js';
-import { Proizvod } from '../proizvod/entities/proizvod.entity.js';
 import { ApplicationResponseDTO } from './dtos/ApplicationResponseDTO.js';
-import { HireWorkerDTO } from './dtos/HireWorkerDTO.js';
 
 @Controller('lokal')
 export class LokalController {
@@ -14,7 +12,6 @@ export class LokalController {
     @UseGuards(JwtAuthGuard)
     @Get('myLocals') // Poziva se kao GET /lokal/moji
     async getMojiLokali(@Request() req: any):Promise<Lokal[]> {
-        console.log('CEO REQ.USER:', req.user);
         const ulogovaniId = req.user.userID;
         return await this.lokalService.getKorisnickiLokali(ulogovaniId);
     }

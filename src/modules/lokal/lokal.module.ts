@@ -22,7 +22,10 @@ import { KorisnikModule } from '../korisnik/korisnik.module.js';
     ]),
     KorisnikModule
   ],
-  exports: [TypeOrmModule],
+  exports: [
+    TypeOrmModule,
+    LokalService
+  ],
   controllers: [LokalController],
   providers: [LokalService],
 })
