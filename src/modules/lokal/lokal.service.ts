@@ -38,6 +38,7 @@ export class LokalService {
     }
 
     async checkOwnership(userID: number, venueID: number){
+        const lokal = await this.checkVenue(venueID);
         const isOwner = await this.vlastnistvoRepository.findOne({
             where: {
                 VlasnikID: userID,
@@ -49,7 +50,7 @@ export class LokalService {
                 'You dont have premission for this action!',
             );
         }
-        return isOwner
+        return lokal;
     }
 
     async getKorisnickiLokali(userID: number): Promise<Lokal[]> {
