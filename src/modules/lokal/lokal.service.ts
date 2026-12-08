@@ -287,7 +287,7 @@ export class LokalService {
         });
     }
 
-    async hireWorker(applicationID: number, currentUserID: number, pozicija: string): Promise<{ message: string }> {
+    async hireWorker(applicationID: number, currentUserID: number, pozicija: string): Promise<{ message: string, zaposleni: Zaposleni }> {
         const cistaPozicija = pozicija?.trim();
         if (!cistaPozicija) {
             throw new BadRequestException('position is required');
@@ -355,6 +355,7 @@ export class LokalService {
 
             return {
                 message: `Korisnik ${worker.Username} je uspesno zaposlen u lokalu ${lokal.NazivLokala} na poziciji ${cistaPozicija}.`,
+                zaposleni: zaposleni 
             };
         } catch (error) {
             await queryRunner.rollbackTransaction();

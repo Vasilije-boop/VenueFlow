@@ -4,6 +4,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { Lokal } from './entities/lokal.entity.js';
 import { CreateLokalDTO } from './dtos/CreateLokalDTO.js';
 import { ApplicationResponseDTO } from './dtos/ApplicationResponseDTO.js';
+import { Zaposleni } from '../korisnik/entities/zaposleni.entity.js';
 
 @Controller('lokal')
 export class LokalController {
@@ -53,7 +54,7 @@ export class LokalController {
 
     @UseGuards(JwtAuthGuard)
     @Post('hireWorker/:id')
-    async hireWorker(@Param('id') applicationID: number, @Body() pozicija:string, @Request() req: any): Promise<{ message: string }>{
+    async hireWorker(@Param('id') applicationID: number, @Body('Pozicija') pozicija:string, @Request() req: any): Promise<{ message:string, zaposleni:Zaposleni }>{
         const ulogovaniID = req.user.userID;
         return await this.lokalService.hireWorker(applicationID, ulogovaniID, pozicija);
     }

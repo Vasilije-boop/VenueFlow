@@ -1,6 +1,6 @@
 import { Injectable, ConflictException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, ILike } from 'typeorm';
 import { Korisnik } from './entities/korisnik.entity.js';
 import { CreateKorisnikDTO } from './dtos/CreateKorisnikDTO.js';
 import { BrojTelefona } from './entities/brojTelefona.entity.js';
@@ -90,11 +90,25 @@ export class KorisnikService {
         return { message: `User with ID: ${userID} has been deleted succesfully.` };
     }
 
-    async findByUsername(username: string): Promise<Korisnik | null> {
-        const foundUser =  await this.korisnikRepository.findOne({
+    async findByUsername(username: string): Promise<Korisnik | null> {     
+        const foundUser = await this.korisnikRepository.findOne({
             where: { Username: username },
         });
         return foundUser;
+    }
+
+    async searchByUsername(username: string, page=1): Promise<Korisnik[]> {
+        const cleanUsername = username?.trim();
+        if (!cleanUsername) 
+            return [];
+
+        const pageSize = 5;
+        const foundUsers = await this.korisnikRepository.find({
+            where: { Username: ILike(`${cleanUsername}%`) },
+            take: pageSize,
+            skip: (page - 1) * pageSize,
+        });
+        return foundUsers;
     }
 
     async findByID(ID: number): Promise<Korisnik | null>{
