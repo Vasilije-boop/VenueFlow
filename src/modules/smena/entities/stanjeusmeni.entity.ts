@@ -13,6 +13,9 @@ export class StanjeUSmeni {
     @Column({ type: 'int', nullable: true })
     KrajnjaKolicina: number;
 
+    @Column()
+    Napomena: string;
+
     @ManyToOne(() => Proizvod, { onDelete: 'CASCADE' })
     @JoinColumn({ name: 'ProizvodID' })
     Proizvod: Proizvod;

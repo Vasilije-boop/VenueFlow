@@ -8,6 +8,9 @@ export class Smena {
     @PrimaryGeneratedColumn()
     ID: number;
 
+    @Column()
+    Naziv: string;
+
     @Column({ type: 'timestamp' })
     PocetakSmene: Date;
 
