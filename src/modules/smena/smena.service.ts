@@ -11,6 +11,7 @@ import { RadnikUSmeni } from './entities/radnikusmeni.entity.js';
 import { Zaposleni } from '../korisnik/entities/zaposleni.entity.js';
 import { DataSource } from 'typeorm';
 import { EditSmenaSablonDTO } from './dto/editSmenaSablonDTO.js';
+import { EditSmenaDTO } from './dto/editSmenaDTO.js';
 
 const HH_MM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -46,6 +47,25 @@ export class SmenaService {
             krajSmene.setDate(krajSmene.getDate() + 1);
 
         return { pocetakSmene, krajSmene };
+    }
+
+    private async validateWorkersInLokal(repo: Repository<Zaposleni>, radniciIds: number[], lokalId: number): Promise<Zaposleni[]> {
+        const jedinstveniIds = [...new Set(radniciIds)];
+
+        const validniRadnici = await repo.find({
+            where: {
+            ID: In(jedinstveniIds),
+            Lokal: { ID: lokalId },
+            },
+        });
+
+        if (validniRadnici.length !== jedinstveniIds.length) {
+            const pronadjeniIds = new Set(validniRadnici.map((r) => r.ID));
+            const falicniIds = jedinstveniIds.filter((id) => !pronadjeniIds.has(id));
+            throw new BadRequestException(`Workers with IDs [${falicniIds.join(', ')}] do not exist or do not belong to Lokal ID ${lokalId}.`);
+        }
+
+        return validniRadnici;
     }
 
     // Dodaj
@@ -104,22 +124,8 @@ export class SmenaService {
                 const { pocetakSmene, krajSmene } = this.buildShiftRange(smenaDto.Date, sablon.VremePocetka, sablon.VremeKraja,);
 
                 let validniRadnici: Zaposleni[] = [];
-                if (Array.isArray(smenaDto.RadniciID) && smenaDto.RadniciID.length > 0) {
-                    const jedinstveniIds = [...new Set(smenaDto.RadniciID)];
-
-                    validniRadnici = await zaposleniRepo.find({
-                        where: {
-                            ID: In(jedinstveniIds),
-                            Lokal: { ID: sablon.Lokal.ID }, // prilagodi ako se relacija u entitetu drugačije zove
-                        },
-                    });
-
-                    if (validniRadnici.length !== jedinstveniIds.length) {
-                        const pronadjeniIds = new Set(validniRadnici.map((r) => r.ID));
-                        const falicniIds = jedinstveniIds.filter((id) => !pronadjeniIds.has(id));
-                        throw new BadRequestException(`Workers with IDs [${falicniIds.join(', ')}] do not exist or do not belong to Lokal ID ${sablon.Lokal.ID}.`);
-                    }
-                }
+                if (Array.isArray(smenaDto.RadniciID) && smenaDto.RadniciID.length > 0)
+                    validniRadnici = await this.validateWorkersInLokal(zaposleniRepo, smenaDto.RadniciID, sablon.Lokal.ID);
 
                 const novaSmena = smenaRepo.create({
                     Naziv: sablon.Naziv,
@@ -164,5 +170,65 @@ export class SmenaService {
 
         await this.sablonSmenaRepository.save(editedSmenaSablon);
         return {message: `Shift ${editedSmenaSablon.Naziv} has been edited`,editovanSablon: editedSmenaSablon};
+    }
+
+    async editSmena(smenaID: number, editedSablon: EditSmenaDTO, currentUserID: number): Promise<{message: string, editovanaSmena: Smena}> {
+        const smena = await this.smenaRepository.findOne({
+            where: { ID: smenaID },
+            relations: { Lokal: true },
+        });
+        if (!smena || !smena.Lokal) 
+            throw new NotFoundException(`Shift with ID ${smenaID} or its Lokal was not found.`);
+
+        await this.lokalService.checkOwnership(currentUserID, smena.Lokal.ID);
+        if (editedSablon.Naziv !== undefined && editedSablon.Naziv !== null) 
+            smena.Naziv = await this.proizvodService.checkNameValidity(editedSablon.Naziv);
+
+        const menjaSePocetak = editedSablon.PocetakSmene !== undefined && editedSablon.PocetakSmene !== null;
+        const menjaSeKraj = editedSablon.KrajSmene !== undefined && editedSablon.KrajSmene !== null;
+
+        if (menjaSePocetak || menjaSeKraj) {
+            const referentnoVreme = editedSablon.currentLocalTime !== undefined && editedSablon.currentLocalTime !== null
+                    ? new Date(editedSablon.currentLocalTime).getTime() : Date.now();
+            if (Number.isNaN(referentnoVreme)) 
+                throw new BadRequestException('Invalid currentLocalTime.');
+
+            const dvanaestSatiMs = 12 * 60 * 60 * 1000;
+            const postojeciPocetakMs = new Date(smena.PocetakSmene).getTime();
+
+            if (postojeciPocetakMs - referentnoVreme < dvanaestSatiMs)
+                throw new BadRequestException('Cannot edit shift time if the shift has already started or starts within the next 12 hours.');
+
+            const noviPocetak = menjaSePocetak ? new Date(editedSablon.PocetakSmene!) : new Date(smena.PocetakSmene);
+            const noviKraj = menjaSeKraj ? new Date(editedSablon.KrajSmene!) : new Date(smena.KrajSmene);
+
+            if (Number.isNaN(noviPocetak.getTime()) || Number.isNaN(noviKraj.getTime())) 
+                throw new BadRequestException('Invalid begining or the end of the Shift date.');
+            if (noviKraj <= noviPocetak) 
+                throw new BadRequestException('End of the Shift must be after the begining.');
+            if (noviPocetak.getTime() - referentnoVreme < dvanaestSatiMs) 
+                throw new BadRequestException('New shift start time must be at least 12 hours in the future.');
+
+            smena.PocetakSmene = noviPocetak;
+            smena.KrajSmene = noviKraj;
+        }
+
+        const editovanaSmena = await this.smenaRepository.save(smena);
+
+        if (Array.isArray(editedSablon.RadniciID) && editedSablon.RadniciID.length > 0) {
+            const validniRadnici = await this.validateWorkersInLokal(this.zaposleniRepository, editedSablon.RadniciID, smena.Lokal.ID);
+
+            await this.radnikUSmeniRepository.delete({ Smena: { ID: editovanaSmena.ID } });
+
+            for (const radnik of validniRadnici) {
+                const novaVeza = this.radnikUSmeniRepository.create({
+                    Smena: editovanaSmena,
+                    Radnik: radnik,
+                });
+                await this.radnikUSmeniRepository.save(novaVeza);
+            }
+        }
+
+        return { message: `Shift with ID ${smenaID} has been updated.`, editovanaSmena };
     }
 }
